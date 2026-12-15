@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart To-Do List</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1d2330;--card:#fff;--mut:#667085;--acc:#3b5bdb;--bd:#e2e5ea;--ok:#2f9e44;--bad:#e03131;--warn:#fff4d6}
+@media(prefers-color-scheme:dark){:root{--bg:#14171d;--fg:#e8eaee;--card:#1d222b;--mut:#9aa3b2;--acc:#7c9cff;--bd:#2e3541;--warn:#3a3217}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+body[data-u=planner] .f{display:none}
+body[data-u=flex] .p{display:none}
+.wrap{max-width:1000px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px}
+.mut{color:var(--mut);font-size:13px}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.on{background:var(--acc);color:#fff}
+form{display:flex;flex-wrap:wrap;gap:6px}form input[name=title]{flex:1 1 100%}
+.task{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--bd)}
+.task:first-of-type{border-top:0}.task .b{flex:1}.task.d .t{text-decoration:line-through;color:var(--mut)}
+.tag{font-size:12px;padding:1px 6px;border-radius:9px;border:1px solid var(--bd);margin-right:4px}
+.tag.high,.tag.od{color:var(--bad);border-color:var(--bad)}
+.sg{border:1px dashed var(--acc);border-radius:8px;padding:8px;margin-bottom:8px}.sg p{margin:0 0 6px}
+.sg button{margin-right:4px}
+.ban{background:var(--warn);border-radius:8px;padding:8px 12px;margin-top:12px}
+.bar{height:8px;background:var(--bd);border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ok)}
+ul{margin:4px 0;padding-left:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Smart To-Do List</h1>
+    <div><span class="mut">User type: </span>
+      <button data-u="planner" id="bp">Structured Planner</button>
+      <button data-u="flex" id="bf">Flexible Explorer</button></div>
+  </div>
+  <div class="card" id="prof" style="margin-top:12px"></div>
+  <div id="ban"></div>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2 id="fh">Add a task</h2>
+        <form id="form">
+          <input name="title" placeholder="What do you need to do?" required>
+          <label class="p">Deadline <input type="datetime-local" name="due"></label>
+          <label class="p">Priority <select name="pri"><option value="high">High</option><option value="med" selected>Medium</option><option value="low">Low</option></select></label>
+          <label class="f">Estimated minutes <input type="number" name="est" min="1" max="240" value="15" style="width:80px"></label>
+          <label class="f">Energy needed <select name="en"><option value="low">Low</option><option value="high">High</option></select></label>
+          <button class="pri" id="sub">Add task</button><button type="button" id="cnc" hidden>Cancel</button>
+        </form>
+      </div>
+      <div class="card" style="margin-top:12px"><h2>Pending</h2><div id="pend"></div></div>
+      <div class="card" style="margin-top:12px"><h2>Completed</h2><div id="done"></div></div>
+    </div>
+    <div>
+      <div class="card"><h2>AI suggestions</h2>
+        <p class="mut">Suggestions are optional. Nothing changes unless you accept or modify.</p>
+        <div class="f" style="margin-bottom:8px">I have <input type="number" id="mins" value="30" min="5" max="240" style="width:70px"> minutes free</div>
+        <div id="sg"></div></div>
+      <div class="card" style="margin-top:12px"><h2>Progress &amp; summary</h2>
+        <div class="bar"><i id="pb"></i></div><div class="mut" id="pt"></div><div id="sum"></div></div>
+      <p class="mut"><button id="rst">Reset sample data</button></p>
+    </div>
+  </div>
+</div>
+<script>
+const K='pit_state_v1',$=s=>document.querySelector(s),H=36e5,D=24*H;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const iso=t=>new Date(t-new Date(t).getTimezoneOffset()*6e4).toISOString().slice(0,16);
+const fmt=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+const same=(a,b)=>new Date(a).toDateString()===new Date(b).toDateString();
+const tmr=()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(17,0,0,0);return +d};
+const id=()=>Math.random().toString(36).slice(2,9);
+const P={
+ planner:{name:'Structured Planner',who:'Maya, 20, college student with many deadlines',
+  goal:'Never miss a deadline and finish work on time.',
+  habits:'Plans ahead, sets deadlines and priorities, checks the list several times a day.',
+  help:'Deadline-sorted list, priority and overdue suggestions, scheduled reminders, weekly review.'},
+ flex:{name:'Flexible Explorer',who:'Jon, 22, working student with an unpredictable schedule',
+  goal:'Make steady progress without pressure or rigid schedules.',
+  habits:'Rarely sets deadlines, decides what to do based on free time and energy.',
+  help:'Time-and-energy based task picks, quick wins, gentle optional nudges, encouraging summary.'}};
+const seed=u=>{const n=Date.now();return u==='planner'?[
+ {id:id(),title:'Submit math problem set',due:n+5*H,pri:'med',done:0,c:n-2*D},
+ {id:id(),title:'Study for quiz tomorrow',due:n+30*H,pri:'high',done:0,c:n-D},
+ {id:id(),title:'Group project outline',due:n-3*H,pri:'med',done:0,c:n-4*D},
+ {id:id(),title:'Buy printer ink',due:n+4*D,pri:'low',done:0,c:n-D}]:[
+ {id:id(),title:'Reply to emails',est:10,en:'low',done:0,c:n-D},
+ {id:id(),title:'Draft essay introduction',est:45,en:'high',done:0,c:n-5*D},
+ {id:id(),title:'Tidy desk',est:15,en:'low',done:0,c:n-2*D},
+ {id:id(),title:'Practice guitar',est:30,en:'low',done:0,c:n-D}]};
+let S;try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
+if(!S)S={u:'planner',d:{}};
+for(const u of['planner','flex'])S.d[u]=S.d[u]||{tasks:seed(u),log:[],dis:[],nudge:1,rem:8};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+const U=()=>S.d[S.u],T=()=>U().tasks;
+let editing=null,SG=[];
+
+function sugg(){
+ const n=Date.now(),out=[],dis=U().dis,pend=T().filter(t=>!t.done);
+ const add=o=>{if(!dis.includes(o.key))out.push(o)};
+ if(S.u==='planner'){
+  pend.forEach(t=>{
+   if(t.due&&t.due<n)add({key:'res:'+t.id,id:t.id,txt:`"${t.title}" is overdue. Move its deadline to tomorrow at 5 PM?`,patch:{due:tmr()}});
+   else if(t.due&&t.due-n<24*H&&t.pri!=='high')add({key:'pri:'+t.id,id:t.id,txt:`"${t.title}" is due in about ${Math.ceil((t.due-n)/H)}h. Raise its priority to High?`,patch:{pri:'high'}});
+  });
+  const td=pend.filter(t=>t.due&&t.due>n&&same(t.due,n)),w={high:0,med:1,low:2};
+  if(td.length>=3){const l=td.sort((a,b)=>w[b.pri]-w[a.pri])[0];
+   add({key:'load:'+l.id,id:l.id,txt:`You have ${td.length} tasks due today. Move the lowest priority one, "${l.title}", to tomorrow?`,patch:{due:tmr()}});}
+ }else{
+  const m=+$('#mins').value||30,h=new Date().getHours(),want=(h>=8&&h<12)||(h>=14&&h<17)?'high':'low';
+  pend.filter(t=>!t.focus&&(t.est||15)<=m).sort((a,b)=>(b.en===want)-(a.en===want)||(b.est||0)-(a.est||0)).slice(0,2)
+   .forEach(t=>add({key:'fit:'+t.id,id:t.id,txt:`With ${m} free minutes, "${t.title}" (~${t.est||15} min, ${t.en||'low'} energy) fits ${h<12?'this morning':h<17?'this afternoon':'this evening'}. Start it now?`,patch:{focus:1}}));
+ }
+ return out}
+
+function banner(){
+ const n=Date.now(),p=T().filter(t=>!t.done);let h='';
+ if(S.u==='planner'){const s=p.filter(t=>t.due&&t.due-n<24*H);
+  if(s.length&&new Date().getHours()>=U().rem)h=`Reminder (from ${U().rem}:00): ${s.length} task(s) overdue or due within 24h: ${s.map(t=>esc(t.title)).join(', ')}.`}
+ else{const q=p.find(t=>(t.est||15)<=10);
+  if(U().nudge&&q&&!U().dis.includes('nudge'))h=`Whenever you are ready: "${esc(q.title)}" is a quick win. <button data-a="hide">Not now</button>`}
+ $('#ban').innerHTML=h?`<div class="ban">${h}</div>`:''}
+
+function row(t){
+ const n=Date.now();let m='';
+ if(S.u==='planner')m=`${t.pri?`<span class="tag ${t.pri}">${t.pri}</span>`:''}${t.due?`<span class="tag ${!t.done&&t.due<n?'od':''}">${!t.done&&t.due<n?'overdue · ':'due '}${fmt(t.due)}</span>`:''}`;
+ else m=`<span class="tag">~${t.est||15} min</span><span class="tag">${t.en||'low'} energy</span>${t.focus&&!t.done?'<span class="tag high">doing now</span>':''}`;
+ return `<div class="task ${t.done?'d':''}"><input type="checkbox" data-a="tg" data-id="${t.id}" ${t.done?'checked':''}>
+ <div class="b"><div class="t">${esc(t.title)}</div>${m}</div>
+ <button data-a="ed" data-id="${t.id}">Edit</button><button data-a="del" data-id="${t.id}">Delete</button></div>`}
+
+function summary(){
+ const n=Date.now(),all=T(),dn=all.filter(t=>t.done&&same(t.done,n)),pe=all.filter(t=>!t.done);
+ let h=`<p><b>Today:</b> ${dn.length} completed, ${pe.length} pending.</p><ul>${dn.map(t=>`<li>${esc(t.title)}</li>`).join('')||'<li>Nothing finished yet today.</li>'}</ul>`;
+ if(S.u==='planner'){
+  const w=all.filter(t=>t.done&&n-t.done<7*D),ot=w.filter(t=>t.due&&t.done<=t.due).length,od=pe.filter(t=>t.due&&t.due<n);
+  h+=`<p><b>This week:</b> ${w.length} completed (${ot} on time). Unfinished and overdue: ${od.map(t=>esc(t.title)).join(', ')||'none'}.</p>`;
+ }else{
+  const mn=dn.reduce((a,t)=>a+(t.est||15),0),old=pe.filter(t=>n-t.c>3*D);
+  h+=`<p>About <b>${mn}</b> minutes of progress today. ${old.length?'You might revisit: '+old.map(t=>esc(t.title)).join(', ')+'.':'Nothing has been waiting long.'}</p>`}
+ const l=U().log,c=k=>l.filter(x=>x.a===k).length;
+ return h+`<p class="mut">Your decisions on suggestions: ${c('accepted')} accepted, ${c('modified')} modified, ${c('rejected')} rejected.</p>`}
+
+function render(){
+ document.body.dataset.u=S.u;
+ $('#bp').className=S.u==='planner'?'on':'';$('#bf').className=S.u==='flex'?'on':'';
+ const p=P[S.u],u=U();
+ $('#prof').innerHTML=`<b>${p.name}</b> <span class="mut">(${p.who})</span>
+  <div class="mut"><b>Goal:</b> ${p.goal}<br><b>Habits:</b> ${p.habits}<br><b>Assistance:</b> ${p.help}</div>
+  <div style="margin-top:6px"><span class="p">Remind me from <select id="rem">${[6,8,12,18].map(h=>`<option value="${h}" ${u.rem===h?'selected':''}>${h}:00</option>`).join('')}</select> onward</span>
+  <label class="f"><input type="checkbox" id="nud" ${u.nudge?'checked':''}> Allow gentle nudges</label></div>`;
+ const w={high:0,med:1,low:2},t=T();
+ const pend=t.filter(x=>!x.done).sort(S.u==='planner'
+  ?(a,b)=>(a.due||9e15)-(b.due||9e15)||w[a.pri]-w[b.pri]
+  :(a,b)=>(b.focus||0)-(a.focus||0)||(a.est||15)-(b.est||15));
+ const dn=t.filter(x=>x.done).sort((a,b)=>b.done-a.done);
+ $('#pend').innerHTML=pend.map(row).join('')||'<p class="mut">No pending tasks.</p>';
+ $('#done').innerHTML=dn.map(row).join('')||'<p class="mut">No completed tasks yet.</p>';
+ SG=sugg();
+ $('#sg').innerHTML=SG.map((s,i)=>`<div class="sg"><p>${esc(s.txt)}</p><button class="pri" data-a="ac" data-i="${i}">Accept</button><button data-a="md" data-i="${i}">Modify</button><button data-a="rj" data-i="${i}">Reject</button></div>`).join('')||'<p class="mut">No suggestions right now.</p>';
+ const pct=t.length?Math.round(dn.length/t.length*100):0;
+ $('#pb').style.width=pct+'%';$('#pt').textContent=`${dn.length} of ${t.length} tasks completed (${pct}%)`;
+ $('#sum').innerHTML=summary();banner();save()}
+
+function startEdit(tid){
+ const t=T().find(x=>x.id===tid),f=$('#form');if(!t)return;editing=tid;
+ f.title.value=t.title;f.due.value=t.due?iso(t.due):'';f.pri.value=t.pri||'med';f.est.value=t.est||15;f.en.value=t.en||'low';
+ $('#fh').textContent='Edit task';$('#sub').textContent='Save changes';$('#cnc').hidden=false;f.title.focus()}
+function endEdit(){editing=null;$('#form').reset();$('#fh').textContent='Add a task';$('#sub').textContent='Add task';$('#cnc').hidden=true}
+const log=(a,m)=>U().log.push({a,m,t:Date.now()});
+
+$('#form').onsubmit=e=>{e.preventDefault();const f=e.target;
+ const o={title:f.title.value.trim()};if(!o.title)return;
+ if(S.u==='planner'){if(!f.due.value){alert('Planners need a deadline for each task.');return}o.due=+new Date(f.due.value);o.pri=f.pri.value}
+ else{o.est=+f.est.value||15;o.en=f.en.value;o.due=f.due.value?+new Date(f.due.value):0}
+ if(editing)Object.assign(T().find(x=>x.id===editing),o);else T().push({id:id(),done:0,c:Date.now(),...o});
+ endEdit();render()};
+$('#cnc').onclick=()=>endEdit();
+$('#mins').oninput=render;
+$('#rst').onclick=()=>{if(confirm('Reset all sample data?')){try{localStorage.removeItem(K)}catch(e){}location.reload()}};
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-a],[data-u]');if(!b)return;
+ if(b.dataset.u){S.u=b.dataset.u;endEdit();return render()}
+ const a=b.dataset.a,tid=b.dataset.id,t=T().find(x=>x.id===tid),s=SG[+b.dataset.i];
+ if(a==='tg'){t.done=t.done?0:Date.now();t.focus=0}
+ else if(a==='del'){if(!confirm('Delete this task?'))return;U().tasks=T().filter(x=>x.id!==tid)}
+ else if(a==='ed')return startEdit(tid);
+ else if(a==='hide')U().dis.push('nudge');
+ else if(s){U().dis.push(s.key);
+  if(a==='ac'){Object.assign(T().find(x=>x.id===s.id),s.patch);log('accepted',s.txt)}
+  else if(a==='rj')log('rejected',s.txt);
+  else if(a==='md'){log('modified',s.txt);startEdit(s.id)}}
+ render()});
+document.addEventListener('change',e=>{
+ if(e.target.id==='rem'){U().rem=+e.target.value;render()}
+ if(e.target.id==='nud'){U().nudge=e.target.checked?1:0;render()}});
+render();
+</script>
+</body>
+</html>
